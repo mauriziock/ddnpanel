@@ -1,7 +1,7 @@
 "use client"
 
 import DashboardGrid, { AppIcon } from "@/components/Dashboard/Grid"
-import { FolderOpen, Settings, Edit3, Plus, X, Edit2, Search, Container, Play, Square } from "lucide-react"
+import { FolderOpen, Settings, Edit3, Plus, X, Edit2, Search, Container, Play, Square, Lock } from "lucide-react"
 import { useWindows } from "@/components/WindowContext"
 import FileManager from "@/components/FileManager"
 import SettingsClient from "@/app/settings/SettingsClient"
@@ -60,9 +60,11 @@ interface SortableShortcutProps {
     dockerState?: string
     onDockerToggle?: (shortcut: Shortcut, currentState: string) => void
     isToggling?: boolean
+    isProtected?: boolean
+    userRole?: string
 }
 
-function SortableShortcut({ shortcut, editMode, onDelete, onEdit, onClick, dockerState, onDockerToggle, isToggling }: SortableShortcutProps) {
+function SortableShortcut({ shortcut, editMode, onDelete, onEdit, onClick, dockerState, onDockerToggle, isToggling, isProtected = false, userRole }: SortableShortcutProps) {
     const {
         attributes,
         listeners,
@@ -85,6 +87,7 @@ function SortableShortcut({ shortcut, editMode, onDelete, onEdit, onClick, docke
 
     const handleDockerBadgeClick = (e: React.MouseEvent) => {
         e.stopPropagation()
+        if (isProtected && userRole !== 'admin') return
         if (onDockerToggle && dockerState) {
             onDockerToggle(shortcut, dockerState)
         }
@@ -92,6 +95,16 @@ function SortableShortcut({ shortcut, editMode, onDelete, onEdit, onClick, docke
 
     const isRunning = dockerState === 'running'
     const hasDocker = !!shortcut.dockerContainer
+    const isProtectedForUser = isProtected && userRole !== 'admin'
+    const dockerBadgeTitle = isToggling
+        ? 'Processing...'
+        : isProtectedForUser
+            ? 'Protected — only admins can control this container'
+            : isProtected
+                ? `Protected — ${isRunning ? 'running; click to stop' : 'stopped; click to start'}`
+                : isRunning
+                    ? 'Running — click to stop'
+                    : 'Stopped — click to start'
 
     return (
         <div ref={setNodeRef} style={style} {...attributes} className="relative group">
@@ -119,18 +132,23 @@ function SortableShortcut({ shortcut, editMode, onDelete, onEdit, onClick, docke
                         hasDocker && !editMode ? (
                             <button
                                 onClick={handleDockerBadgeClick}
-                                disabled={isToggling}
-                                title={isToggling ? 'Processing...' : dockerState === 'running' ? 'Running — click to stop' : 'Stopped — click to start'}
+                                disabled={isToggling || isProtectedForUser}
+                                title={dockerBadgeTitle}
+                                aria-label={dockerBadgeTitle}
                                 className={`absolute bottom-2 right-2 w-4 h-4 rounded-full ring-[2px] ring-white/80 shadow-[0_2px_4px_rgba(0,0,0,0.3)] transition-all flex items-center justify-center ${
                                     isToggling
                                         ? 'bg-yellow-500 animate-spin border-2 border-dashed border-white'
-                                        : dockerState === 'running'
+                                        : isProtectedForUser
+                                        ? 'bg-gray-500 cursor-not-allowed'
+                                        : isRunning
                                         ? 'bg-emerald-500 hover:bg-red-500 hover:scale-110 cursor-pointer'
                                         : dockerState
                                         ? 'bg-gray-400 hover:bg-emerald-500 hover:scale-110 cursor-pointer'
                                         : 'bg-gray-300 cursor-not-allowed'
                                 }`}
-                            />
+                            >
+                                {isProtected && <Lock className="w-2.5 h-2.5 text-white" aria-hidden="true" />}
+                            </button>
                         ) : undefined
                     }
                 />
@@ -542,6 +560,10 @@ export default function DashboardClient({ user }: { user: any }) {
                                     dockerState={shortcut.dockerContainer ? dockerStatuses[shortcut.dockerContainer] : undefined}
                                     onDockerToggle={handleDockerToggle}
                                     isToggling={dockerTogglingId === shortcut.id}
+                                    isProtected={shortcut.dockerContainer
+                                        ? dockerContainers.find(container => container.name === shortcut.dockerContainer)?.protected ?? false
+                                        : false}
+                                    userRole={user?.role}
                                 />
                             ))}
 

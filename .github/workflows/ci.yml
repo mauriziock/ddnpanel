@@ -11,17 +11,19 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
-    - name: Use Node.js 20
+    - name: Use Node.js 22 LTS
       uses: actions/setup-node@v4
       with:
         node-version: 22
-        cache: 'npm'
-        cache-dependency-path: panel/package-lock.json
+
+    - name: Enable pinned pnpm
+      working-directory: ./panel
+      run: corepack enable
 
     - name: Install dependencies
       working-directory: ./panel
-      run: npm ci
+      run: pnpm install --frozen-lockfile
 
     - name: Build
       working-directory: ./panel
-      run: npm run build
+      run: pnpm run build

@@ -1,4 +1,5 @@
 import * as SimpleIcons from 'simple-icons'
+import type { JSX } from 'react'
 
 export interface AppIcon {
     name: string

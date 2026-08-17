@@ -8,12 +8,17 @@ export const dynamic = 'force-dynamic'
 async function isProtected(id: string): Promise<boolean> {
     const config = await getDockerConfig()
     if (config.protectedContainers.length === 0) return false
+    if (config.protectedContainers.includes(id)) return true
 
-    const { data } = await dockerRequest(`/containers/${id}/json`)
-    if (!data) return false
+    try {
+        const { data } = await dockerRequest(`/containers/${id}/json`)
+        if (!data) return config.protectedContainers.includes(id)
 
-    const name = (data.Name as string)?.replace(/^\//, '')
-    return config.protectedContainers.includes(name) || config.protectedContainers.includes(id)
+        const name = (data.Name as string)?.replace(/^\//, '')
+        return config.protectedContainers.includes(name)
+    } catch {
+        return config.protectedContainers.includes(id)
+    }
 }
 
 export async function POST(

@@ -15,6 +15,9 @@ docker-compose.override.yml
 # OS
 .DS_Store
 
+# Local pnpm content-addressable store
+.pnpm-store/
+
 # Local project docs
 PROJECT_MAP.md
 IDEAS.md

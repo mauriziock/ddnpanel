@@ -1,0 +1,55 @@
+minimumReleaseAge: 43200
+minimumReleaseAgeStrict: true
+minimumReleaseAgeIgnoreMissingTime: false
+minimumReleaseAgeExclude:
+  # Security fixes from the official Auth.js advisories published 2026-07-20.
+  - '@auth/core@0.41.3'
+  - next-auth@5.0.0-beta.32
+  # Exact minimum patched versions from the 2026-08-17 production audit.
+  - 'brace-expansion@1.1.18 || 2.1.4 || 5.0.9'
+  - dompurify@3.4.13
+  - nanoid@3.3.18
+  - next@16.2.11
+  - postcss@8.5.23
+  # Security release for GHSA-4cwx-7wf7-3272 and related July 2026 advisories.
+  # Registry-signed with SLSA provenance; required by the jsdom test environment.
+  - undici@7.29.0
+  - '@next/env@16.2.11'
+  - '@next/swc-darwin-arm64@16.2.11'
+  - '@next/swc-darwin-x64@16.2.11'
+  - '@next/swc-linux-arm64-gnu@16.2.11'
+  - '@next/swc-linux-arm64-musl@16.2.11'
+  - '@next/swc-linux-x64-gnu@16.2.11'
+  - '@next/swc-linux-x64-musl@16.2.11'
+  - '@next/swc-win32-arm64-msvc@16.2.11'
+  - '@next/swc-win32-x64-msvc@16.2.11'
+trustPolicy: no-downgrade
+trustPolicyIgnoreAfter: 43200
+trustPolicyExclude:
+  # Registry-signed official release; this exact version has no provenance attestation.
+  - next-auth@5.0.0-beta.32
+trustLockfile: false
+blockExoticSubdeps: true
+strictPeerDependencies: true
+peerDependencyRules:
+  allowedVersions:
+    # These exact plugins are wrapped with @eslint/compat in eslint.config.mjs.
+    'eslint-plugin-import@2.32.0>eslint': '10'
+    'eslint-plugin-jsx-a11y@6.10.2>eslint': '10'
+    'eslint-plugin-react@7.37.5>eslint': '10'
+overrides:
+  'brace-expansion@<1.1.18': 1.1.18
+  'brace-expansion@>=2.0.0 <2.1.4': 2.1.4
+  'brace-expansion@>=5.0.0 <5.0.9': 5.0.9
+  'dompurify@<=3.4.12': 3.4.13
+  'nanoid@<3.3.18': 3.3.18
+  'postcss@<8.5.23': 8.5.23
+  'sharp@<0.35.0': 0.35.0
+  'undici@>=7.0.0 <7.29.0': 7.29.0
+strictDepBuilds: true
+allowBuilds:
+  # Exact, provenance-attested native packages required by Next.js and ESLint.
+  sharp@0.35.0: true
+  unrs-resolver@1.11.1: true
+savePrefix: ''
+resolutionMode: time-based

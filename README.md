@@ -118,6 +118,51 @@ Si prefieres compilar la imagen tu mismo o realizar modificaciones:
 
 3. Modificar el `docker-compose.yml` para usar `image: ddnpanel:local`.
 
+## Desarrollo Local
+
+Requisitos: Node.js 22 LTS, pnpm 11.1.3 y Docker u OrbStack si vas a trabajar con la integracion de contenedores.
+
+```bash
+cd panel
+fnm use
+pnpm install --frozen-lockfile
+```
+
+`fnm use` solo activa Node 22 en la terminal del proyecto; no reemplaza ni hace downgrade de la version global. Tambien puedes ejecutar un comando aislado sin cambiar la terminal actual:
+
+```bash
+fnm exec --using=22 pnpm test
+```
+
+Crea `panel/.env.local` sin reutilizar `NODE_ENV=production`:
+
+```dotenv
+AUTH_SECRET=una_clave_local_generada_con_openssl
+AUTH_TRUST_HOST=true
+AUTH_URL=http://localhost:3000
+```
+
+Inicia el panel con:
+
+```bash
+pnpm dev
+```
+
+Si el puerto 3000 esta ocupado, usa otro puerto y actualiza `AUTH_URL` para que coincida:
+
+```bash
+pnpm dev --port 3001
+```
+
+La suite regular no requiere Docker. El ensayo de aceptacion de bloqueo usa el socket real y un contenedor desechable sin red, puertos, volumenes ni privilegios; requiere que la imagen `memcached:alpine` exista localmente:
+
+```bash
+pnpm test
+pnpm test:e2e:docker
+```
+
+Puedes elegir otra imagen local compatible mediante `DDNPANEL_E2E_IMAGE`.
+
 ## Mantenimiento y Seguridad
 
 ### Restablecimiento de Contraseña

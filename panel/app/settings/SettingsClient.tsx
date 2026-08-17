@@ -55,6 +55,7 @@ export default function SettingsClient({ user }: { user: any }) {
     const [dockerContainers, setDockerContainers] = useState<DockerContainer[]>([])
     const [dockerLoading, setDockerLoading] = useState(false)
     const [dockerSaving, setDockerSaving] = useState(false)
+    const [dockerSaveError, setDockerSaveError] = useState<string | null>(null)
 
     useEffect(() => {
         fetchUsers()
@@ -83,23 +84,36 @@ export default function SettingsClient({ user }: { user: any }) {
     }
 
     const toggleProtected = async (containerName: string, currentlyProtected: boolean) => {
+        if (dockerSaving) return
+
+        const previousContainers = dockerContainers
         const updated = dockerContainers.map(c =>
             c.name === containerName ? { ...c, protected: !currentlyProtected } : c
         )
         setDockerContainers(updated)
 
+        setDockerSaveError(null)
         setDockerSaving(true)
         try {
             const protectedContainers = updated.filter(c => c.protected).map(c => c.name)
-            await fetch('/api/docker/config', {
+            const res = await fetch('/api/docker/config', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ protectedContainers })
             })
+
+            if (!res.ok) {
+                const message = await res.text()
+                setDockerContainers(previousContainers)
+                setDockerSaveError(`Failed to save Docker protection${message ? `: ${message}` : ''}`)
+                return
+            }
+
+            await fetchDockerContainers()
         } catch (error) {
             console.error('Failed to save Docker config:', error)
-            // Revert on error
-            setDockerContainers(dockerContainers)
+            setDockerContainers(previousContainers)
+            setDockerSaveError(`Failed to save Docker protection: ${error instanceof Error ? error.message : String(error)}`)
         } finally {
             setDockerSaving(false)
         }
@@ -970,6 +984,12 @@ export default function SettingsClient({ user }: { user: any }) {
                                 <div className="mb-4 px-3 py-2 bg-blue-50 text-blue-700 rounded-lg text-sm">Saving...</div>
                             )}
 
+                            {dockerSaveError && (
+                                <div className="mb-4 px-3 py-2 bg-red-50 text-red-700 rounded-lg text-sm" role="alert">
+                                    {dockerSaveError}
+                                </div>
+                            )}
+
                             {dockerLoading ? (
                                 <div className="text-gray-500 text-sm py-8 text-center">Loading containers...</div>
                             ) : dockerContainers.length === 0 ? (
@@ -994,8 +1014,9 @@ export default function SettingsClient({ user }: { user: any }) {
                                             </div>
                                             <button
                                                 onClick={() => toggleProtected(container.name, container.protected)}
+                                                disabled={dockerSaving}
                                                 title={container.protected ? 'Unprotect — allow users to control' : 'Protect — only admin can control'}
-                                                className={`flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg transition-colors ${
+                                                className={`flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                                                     container.protected
                                                         ? 'bg-amber-100 text-amber-700 hover:bg-amber-200'
                                                         : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
