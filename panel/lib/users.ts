@@ -20,6 +20,18 @@ export interface User {
     wallpaper?: string // URL or path to wallpaper image
 }
 
+export type SafeUser = Omit<User, 'password'>
+
+export function toSafeUser(user: User): SafeUser {
+    return {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+        folders: user.folders,
+        wallpaper: user.wallpaper,
+    }
+}
+
 // Ensure config directory and users file exist
 async function ensureUsersFile() {
     const configDir = path.dirname(USERS_FILE)

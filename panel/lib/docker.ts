@@ -2,7 +2,7 @@ import http from 'http'
 
 interface DockerResponse {
     status: number | undefined
-    data: any
+    data: unknown
 }
 
 export function dockerRequest(urlPath: string, method: string = 'GET', body?: object): Promise<DockerResponse> {
@@ -21,7 +21,7 @@ export function dockerRequest(urlPath: string, method: string = 'GET', body?: ob
             }
         }, (res) => {
             let data = ''
-            res.on('data', (chunk) => data += chunk)
+            res.on('data', (chunk: Buffer | string) => data += chunk.toString())
             res.on('end', () => {
                 try {
                     resolve({ status: res.statusCode, data: data ? JSON.parse(data) : null })

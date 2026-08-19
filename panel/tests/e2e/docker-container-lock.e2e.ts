@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { isRecord } from '@/lib/validation'
 
 const authState = vi.hoisted(() => ({
     role: 'user' as 'admin' | 'user',
@@ -50,6 +51,9 @@ async function requireDockerStatus(
 async function containerState() {
     const response = await dockerRequest(`/containers/${containerId}/json`)
     await requireDockerStatus(response, 200, 'container inspect')
+    if (!isRecord(response.data) || !isRecord(response.data.State)) {
+        throw new Error('container inspect returned an invalid state payload')
+    }
     return {
         running: Boolean(response.data.State.Running),
         status: String(response.data.State.Status),
@@ -91,6 +95,9 @@ describe.sequential('Docker container lock acceptance', () => {
             },
         )
         await requireDockerStatus(created, 201, `container create using local image ${image}`)
+        if (!isRecord(created.data) || typeof created.data.Id !== 'string') {
+            throw new Error('container create returned an invalid payload')
+        }
         containerId = String(created.data.Id)
 
         const started = await dockerRequest(`/containers/${containerId}/start`, 'POST')

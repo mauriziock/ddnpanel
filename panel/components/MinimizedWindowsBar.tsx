@@ -3,7 +3,6 @@
 import { useWindows } from './WindowContext'
 import AppLauncher, { DockItemData } from './AppLauncher'
 import { FolderOpen, Settings } from 'lucide-react'
-import { popularApps } from '@/lib/appIcons'
 import { motion } from 'framer-motion'
 
 export default function MinimizedWindowsBar() {

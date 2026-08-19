@@ -44,11 +44,6 @@ export default function SystemWidgets() {
         return () => clearInterval(interval)
     }, [])
 
-    const formatBytes = (bytes: number) => {
-        const gb = bytes / (1024 ** 3)
-        return gb.toFixed(1) + ' GB'
-    }
-
     if (!stats) {
         return (
             <div className="flex items-center gap-3">

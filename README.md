@@ -163,6 +163,44 @@ pnpm test:e2e:docker
 
 Puedes elegir otra imagen local compatible mediante `DDNPANEL_E2E_IMAGE`.
 
+Antes de entregar un cambio ejecuta los mismos gates deterministas que CI:
+
+```bash
+pnpm test
+pnpm lint
+pnpm typecheck
+pnpm build
+```
+
+`pnpm lint` exige cero errores y cero advertencias. La construccion de `panel/Dockerfile` tambien ejecuta instalacion congelada, pruebas deterministas, lint, tipos y build antes de producir la imagen.
+
+### Flujo de Desarrollo con Pruebas Primero
+
+Para una correccion o cambio de comportamiento:
+
+1. Agrega la prueba mas pequena que describa la salida o efecto publico y confirma que falla por la razon esperada (RED).
+2. Implementa el cambio minimo para hacerla pasar (GREEN).
+3. Refactoriza solo mientras la prueba dirigida y la suite acumulada sigan pasando.
+4. Ejecuta lint dirigido durante el ciclo y los cuatro gates completos antes de entregar.
+
+Para cambios puramente estaticos, como retirar un import sin uso, precisar un tipo o migrar sintaxis ESM, el error de ESLint dirigido funciona como RED. Si se mueve una decision de ejecucion, se requiere primero una prueba de comportamiento.
+
+La organizacion de pruebas es:
+
+- `panel/tests/backend`: contratos de rutas, autorizacion, normalizacion y limites externos; no dependen del daemon Docker.
+- `panel/tests/components`: comportamiento observable de React con Testing Library y jsdom.
+- `panel/tests/e2e`: aceptacion explicita contra Docker real; solo se ejecuta mediante `pnpm test:e2e:docker`.
+
+Al agregar una prueba, usa la capa mas baja que pueda observar el contrato: funcion de dominio, ruta y luego componente. Simula unicamente limites externos (sesion, filesystem, procesos o Docker) con estructuras completas y representativas. No agregues APIs de produccion solo para facilitar pruebas ni conviertas una prueba obligatoria en un `skip` condicional.
+
+### Politica de Dependencias
+
+- Usa pnpm y conserva versiones exactas; no generes ni mantengas un `package-lock.json` de npm.
+- Mantiene `pnpm install --frozen-lockfile` reproducible y revisa `pnpm peers check` y `pnpm audit --prod` antes de aceptar cambios del grafo.
+- Las versiones nuevas tienen una cuarentena predeterminada estricta de 30 dias (`43200` minutos). Las excepciones son solo para correcciones de seguridad concretas y deben quedar documentadas en `panel/pnpm-workspace.yaml`.
+- Se bloquean subdependencias exoticas, se exige que las dependencias pares sean correctas y solo los scripts nativos listados por version exacta pueden compilar durante la instalacion.
+- Reutiliza Vitest, Testing Library, jsdom y las herramientas incluidas antes de proponer otra dependencia de pruebas. Una adicion requiere necesidad demostrada, version exacta, revision de antiguedad, procedencia/firma, pares y vulnerabilidades.
+
 ## Mantenimiento y Seguridad
 
 ### Restablecimiento de Contraseña

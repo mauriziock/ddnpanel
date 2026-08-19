@@ -6,7 +6,14 @@ import { useWindows } from './WindowContext'
 import { useSettings } from './SettingsContext'
 import SettingsClient from '@/app/settings/SettingsClient'
 
-export default function MacMenuBar({ isLoggedIn = false, user }: { isLoggedIn?: boolean, user?: any }) {
+interface MenuUser {
+    id: string
+    username: string
+    role: string
+    wallpaper?: string
+}
+
+export default function MacMenuBar({ isLoggedIn = false, user }: { isLoggedIn?: boolean, user?: MenuUser }) {
     const { t } = useSettings()
     const { openWindow } = useWindows()
     const [time, setTime] = useState('')
@@ -31,7 +38,8 @@ export default function MacMenuBar({ isLoggedIn = false, user }: { isLoggedIn?: 
     }
 
     const handleOpenSettings = () => {
-        openWindow('settings', t('settings'), <SettingsClient user={user} />)
+        if (!user || (user.role !== 'admin' && user.role !== 'user')) return
+        openWindow('settings', t('settings'), <SettingsClient user={{ ...user, role: user.role }} />)
     }
 
     return (

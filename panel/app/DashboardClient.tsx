@@ -1,14 +1,14 @@
 "use client"
 
 import DashboardGrid, { AppIcon } from "@/components/Dashboard/Grid"
-import { FolderOpen, Settings, Edit3, Plus, X, Edit2, Search, Container, Play, Square, Lock } from "lucide-react"
+import { FolderOpen, Settings, Edit3, Plus, X, Edit2, Search, Container, Lock } from "lucide-react"
 import { useWindows } from "@/components/WindowContext"
 import FileManager from "@/components/FileManager"
 import SettingsClient from "@/app/settings/SettingsClient"
 import SystemWidgets from "@/components/SystemWidgets"
 import IframeViewer from "@/components/IframeViewer"
 import { popularApps, AppIcon as SimpleIcon, searchIcons, getIconBySlug } from "@/lib/appIcons"
-import { useEffect, useState, useCallback, useRef } from "react"
+import { useEffect, useState, useCallback, useMemo, type CSSProperties } from "react"
 import { useSettings } from "@/components/SettingsContext"
 import { useRouter } from "next/navigation"
 import {
@@ -49,6 +49,14 @@ interface DockerContainer {
     state: string
     status: string
     protected: boolean
+}
+
+interface DashboardUser {
+    id: string
+    name?: string | null
+    username: string
+    role: 'admin' | 'user'
+    wallpaper?: string
 }
 
 interface SortableShortcutProps {
@@ -182,7 +190,7 @@ function SortableShortcut({ shortcut, editMode, onDelete, onEdit, onClick, docke
     )
 }
 
-export default function DashboardClient({ user }: { user: any }) {
+export default function DashboardClient({ user }: { user: DashboardUser | null }) {
     const { t } = useSettings()
     const { openWindow } = useWindows()
     const router = useRouter()
@@ -201,7 +209,10 @@ export default function DashboardClient({ user }: { user: any }) {
         dockerContainer: '',
     })
     const [iconSearch, setIconSearch] = useState('')
-    const [filteredIcons, setFilteredIcons] = useState<SimpleIcon[]>(popularApps)
+    const filteredIcons = useMemo(
+        () => iconSearch.trim() === '' ? popularApps : searchIcons(iconSearch),
+        [iconSearch],
+    )
 
     // Docker state
     const [dockerStatuses, setDockerStatuses] = useState<Record<string, string>>({})
@@ -209,8 +220,6 @@ export default function DashboardClient({ user }: { user: any }) {
     const [dockerTogglingId, setDockerTogglingId] = useState<string | null>(null)
     const [dockerModalLoading, setDockerModalLoading] = useState(false)
     const [dockerModalError, setDockerModalError] = useState<string | null>(null)
-    const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
     const sensors = useSensors(
         useSensor(PointerSensor),
         useSensor(KeyboardSensor, {
@@ -218,17 +227,7 @@ export default function DashboardClient({ user }: { user: any }) {
         })
     )
 
-    useEffect(() => {
-        if (!user) {
-            router.push('/login')
-        }
-    }, [user, router])
-
-    useEffect(() => {
-        fetchShortcuts()
-    }, [])
-
-    const fetchShortcuts = async () => {
+    const fetchShortcuts = useCallback(async () => {
         try {
             const res = await fetch('/api/shortcuts')
             if (res.ok) {
@@ -238,7 +237,17 @@ export default function DashboardClient({ user }: { user: any }) {
         } catch (error) {
             console.error('Failed to fetch shortcuts:', error)
         }
-    }
+    }, [])
+
+    useEffect(() => {
+        if (!user) {
+            router.push('/login')
+            return
+        }
+
+        const load = setTimeout(() => void fetchShortcuts(), 0)
+        return () => clearTimeout(load)
+    }, [user, router, fetchShortcuts])
 
     // Fetch Docker container statuses and update the status map
     const fetchDockerStatuses = useCallback(async (forModal = false) => {
@@ -262,7 +271,7 @@ export default function DashboardClient({ user }: { user: any }) {
             }
             setDockerStatuses(statusMap)
             setDockerContainers(containers)
-        } catch (err: any) {
+        } catch {
             if (forModal) setDockerModalError('Cannot connect to Docker API')
         } finally {
             if (forModal) setDockerModalLoading(false)
@@ -274,17 +283,19 @@ export default function DashboardClient({ user }: { user: any }) {
         const hasDockerShortcuts = shortcuts.some(s => s.dockerContainer)
         if (!hasDockerShortcuts) return
 
-        fetchDockerStatuses()
-        pollRef.current = setInterval(fetchDockerStatuses, 10000)
+        const initialRefresh = setTimeout(() => void fetchDockerStatuses(), 0)
+        const poll = setInterval(() => void fetchDockerStatuses(), 10000)
         return () => {
-            if (pollRef.current) clearInterval(pollRef.current)
+            clearTimeout(initialRefresh)
+            clearInterval(poll)
         }
     }, [shortcuts, fetchDockerStatuses])
 
     // Fetch Docker containers when modal opens (for the picker)
     useEffect(() => {
         if (showModal) {
-            fetchDockerStatuses(true)
+            const refresh = setTimeout(() => void fetchDockerStatuses(true), 0)
+            return () => clearTimeout(refresh)
         }
     }, [showModal, fetchDockerStatuses])
 
@@ -396,15 +407,6 @@ export default function DashboardClient({ user }: { user: any }) {
         setIconSearch('')
     }
 
-    useEffect(() => {
-        if (iconSearch.trim() === '') {
-            setFilteredIcons(popularApps)
-        } else {
-            const results = searchIcons(iconSearch)
-            setFilteredIcons(results)
-        }
-    }, [iconSearch])
-
     const selectAppIcon = (app: SimpleIcon) => {
         setFormData({
             ...formData,
@@ -467,6 +469,7 @@ export default function DashboardClient({ user }: { user: any }) {
     }
 
     const handleOpenSettings = () => {
+        if (!user) return
         openWindow('settings', 'Settings', <SettingsClient user={user} />)
     }
 
@@ -488,9 +491,8 @@ export default function DashboardClient({ user }: { user: any }) {
             className="min-h-screen bg-cover bg-center pt-7"
             style={{
                 backgroundImage: `url("${wallpaper}")`,
-                // @ts-ignore
                 '--wallpaper-url': `url("${wallpaper}")`
-            }}
+            } as CSSProperties}
         >
             <div className="min-h-screen bg-black/40 backdrop-blur-sm p-8">
 

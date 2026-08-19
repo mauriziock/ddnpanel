@@ -2,6 +2,7 @@ import { auth } from '@/auth'
 import { NextResponse } from 'next/server'
 import { dockerRequest } from '@/lib/docker'
 import { getDockerConfig } from '@/lib/dockerConfig'
+import { getErrorMessage, isRecord } from '@/lib/validation'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,8 +15,8 @@ async function isProtected(id: string): Promise<boolean> {
         const { data } = await dockerRequest(`/containers/${id}/json`)
         if (!data) return config.protectedContainers.includes(id)
 
-        const name = (data.Name as string)?.replace(/^\//, '')
-        return config.protectedContainers.includes(name)
+        const name = isRecord(data) && typeof data.Name === 'string' ? data.Name.replace(/^\//, '') : ''
+        return name ? config.protectedContainers.includes(name) : false
     } catch {
         return config.protectedContainers.includes(id)
     }
@@ -42,7 +43,7 @@ export async function POST(
             return NextResponse.json({ success: true })
         }
         return new NextResponse('Failed to stop container', { status: 502 })
-    } catch (error: any) {
-        return new NextResponse('Error: ' + error.message, { status: 500 })
+    } catch (error: unknown) {
+        return new NextResponse(`Error: ${getErrorMessage(error)}`, { status: 500 })
     }
 }

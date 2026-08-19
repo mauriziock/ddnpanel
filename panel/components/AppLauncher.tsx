@@ -143,7 +143,6 @@ export default function Dock({
     magnification = 70,
     distance = 140,
     panelHeight = 64,
-    dockHeight = 200,
     baseItemSize = 52
 }: DockProps) {
     const mouseX = useMotionValue(Infinity);

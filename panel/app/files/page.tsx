@@ -1,6 +1,7 @@
 import { auth } from "@/auth"
 import { redirect } from "next/navigation"
 import FileManager from "@/components/FileManager"
+import Link from "next/link"
 
 export const dynamic = 'force-dynamic'
 
@@ -16,7 +17,7 @@ export default async function FilesPage() {
                     <span className="text-gray-300">/</span>
                     <span className="font-normal text-gray-600">Local Storage</span>
                 </h1>
-                <a href="/" className="text-sm text-gray-500 hover:text-gray-900">Back to Dashboard</a>
+                <Link href="/" className="text-sm text-gray-500 hover:text-gray-900">Back to Dashboard</Link>
             </div>
             <div className="flex-1 overflow-hidden p-4">
                 {/* 

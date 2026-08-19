@@ -1,15 +1,15 @@
 "use client"
 
 import React, { useState } from 'react'
+import Image from 'next/image'
 import {
     FaFolder, FaFile, FaFilePdf, FaFileWord, FaFileExcel, FaFilePowerpoint,
-    FaFileCode, FaFileArchive, FaFileAudio, FaFileVideo, FaFileImage, FaFileAlt
+    FaFileArchive, FaFileAudio, FaFileVideo, FaFileImage, FaFileAlt
 } from 'react-icons/fa'
 import {
-    BsFiletypeExe, BsFiletypeJson, BsFiletypeXml, BsFiletypeHtml, BsFiletypeCss,
-    BsFiletypeJs, BsFiletypeTsx, BsFiletypePhp, BsFiletypeSql, BsFiletypePy, BsFiletypeJava
+    BsFiletypeExe, BsFiletypeJson, BsFiletypeXml, BsFiletypeTsx, BsFiletypeJava
 } from 'react-icons/bs'
-import { SiTypescript, SiJavascript, SiPython, SiPhp, SiHtml5, SiCss3, SiMysql } from 'react-icons/si'
+import { SiJavascript, SiPython, SiPhp, SiHtml5, SiCss3, SiMysql } from 'react-icons/si'
 
 interface FileIconProps {
     name: string
@@ -19,7 +19,7 @@ interface FileIconProps {
     className?: string
 }
 
-export default function FileIcon({ name, isDir, path, siteId, className = "w-6 h-6" }: FileIconProps) {
+export default function FileIcon({ name, isDir, path, className = "w-6 h-6" }: FileIconProps) {
     const [imageError, setImageError] = useState(false)
 
     if (isDir) {
@@ -31,12 +31,15 @@ export default function FileIcon({ name, isDir, path, siteId, className = "w-6 h
     // Image Thumbnail
     if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'].includes(ext) && !imageError) {
         return (
-            <img
+            <Image
                 src={`/api/files?action=view&path=${encodeURIComponent(path)}`}
                 alt={name}
+                width={64}
+                height={64}
                 className={`${className} object-cover rounded`}
                 onError={() => setImageError(true)}
                 loading="lazy"
+                unoptimized
             />
         )
     }

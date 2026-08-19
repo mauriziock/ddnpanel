@@ -1,12 +1,91 @@
 import { auth } from "@/auth"
 import { NextResponse } from "next/server"
-import fs, { writeFile } from "fs/promises"
-import { createReadStream } from "fs"
+import fs from "fs/promises"
+import { createReadStream, createWriteStream } from "fs"
 import path from "path"
-import { Stats } from "fs"
+import type { Stats } from "fs"
+import { Readable } from "stream"
+import archiver from "archiver"
+import AdmZip from "adm-zip"
 import { getUserById } from "@/lib/users"
 
 const STORAGE_ROOT = path.resolve(process.cwd(), "files-storage")
+
+type FileActionRequest =
+    | { action: 'create_folder' | 'rename', path: string, name: string }
+    | { action: 'write_file', path: string, content: string }
+    | { action: 'copy' | 'move', path: string, destination: string }
+    | { action: 'zip', path: string, targets?: string[] }
+    | { action: 'read_file' | 'unzip', path: string }
+
+type FileAction = FileActionRequest['action']
+
+interface ConfiguredFolder {
+    path: string
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => (
+    typeof value === 'object' && value !== null
+)
+
+const getErrorMessage = (error: unknown) => error instanceof Error ? error.message : 'Unknown error'
+
+const getErrorCode = (error: unknown) => (
+    isRecord(error) && typeof error.code === 'string' ? error.code : undefined
+)
+
+const isFileAction = (value: string): value is FileAction => (
+    ['create_folder', 'read_file', 'write_file', 'rename', 'copy', 'move', 'zip', 'unzip'].includes(value)
+)
+
+const filesystemErrorResponse = (error: unknown) => {
+    const code = getErrorCode(error)
+    if (code === 'ENOENT') return new NextResponse('File not found', { status: 404 })
+    if (code === 'EACCES' || code === 'EPERM') return new NextResponse('Access denied', { status: 403 })
+    return new NextResponse('Internal Server Error', { status: 500 })
+}
+
+const parseFileActionRequest = (value: unknown): FileActionRequest | null => {
+    if (!isRecord(value) || typeof value.action !== 'string' || typeof value.path !== 'string' || !value.path) {
+        return null
+    }
+
+    const action = value.action
+    if (!isFileAction(action)) return null
+    if ((action === 'create_folder' || action === 'rename') && (typeof value.name !== 'string' || !value.name.trim())) {
+        return null
+    }
+    if (action === 'write_file' && typeof value.content !== 'string') return null
+    if ((action === 'copy' || action === 'move') && (typeof value.destination !== 'string' || !value.destination)) {
+        return null
+    }
+
+    if (action === 'create_folder' || action === 'rename') {
+        return { action, path: value.path, name: value.name as string }
+    }
+    if (action === 'write_file') return { action, path: value.path, content: value.content as string }
+    if (action === 'copy' || action === 'move') {
+        return { action, path: value.path, destination: value.destination as string }
+    }
+    if (action === 'zip') {
+        return {
+            action,
+            path: value.path,
+            targets: Array.isArray(value.targets) && value.targets.every(target => typeof target === 'string')
+                ? value.targets
+                : undefined,
+        }
+    }
+    return { action, path: value.path }
+}
+
+const parseConfiguredFolders = (value: string): ConfiguredFolder[] => {
+    const parsed: unknown = JSON.parse(value)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((folder): folder is ConfiguredFolder => (
+        isRecord(folder) && typeof folder.path === 'string'
+    ))
+}
 
 // Helper to ensure basic directories exist
 async function ensureBaseDirs() {
@@ -90,8 +169,8 @@ export async function GET(req: Request) {
         let stats: Stats
         try {
             stats = await fs.stat(fullPath)
-        } catch (e) {
-            return new NextResponse("File not found", { status: 404 })
+        } catch (error) {
+            return filesystemErrorResponse(error)
         }
 
         // Handle File Download / View
@@ -119,8 +198,8 @@ export async function GET(req: Request) {
                     headers.set("Content-Disposition", `inline; filename="${path.basename(fullPath)}"`)
                 }
 
-                // @ts-ignore
-                return new NextResponse(fileStream, { headers })
+                const body = Readable.toWeb(fileStream) as ReadableStream<Uint8Array>
+                return new NextResponse(body, { headers })
             }
 
             return NextResponse.json({
@@ -150,16 +229,16 @@ export async function GET(req: Request) {
                         modDate: stats.mtime.toISOString(),
                         ext: path.extname(file).toLowerCase()
                     }
-                } catch (e) { return null }
+                } catch { return null }
             }))
             return NextResponse.json(fileData.filter(Boolean))
         }
 
         return new NextResponse("Not a file or directory", { status: 400 })
 
-    } catch (e: any) {
-        console.error(e)
-        return new NextResponse("Internal Server Error: " + e.message, { status: 500 })
+    } catch (error: unknown) {
+        console.error(error)
+        return new NextResponse(`Internal Server Error: ${getErrorMessage(error)}`, { status: 500 })
     }
 }
 
@@ -172,10 +251,12 @@ export async function POST(req: Request) {
         const contentType = req.headers.get("content-type") || ""
         if (contentType.includes("multipart/form-data")) {
             const formData = await req.formData()
-            const file = formData.get("file") as File
-            const requestPath = formData.get("path") as string
+            const file = formData.get("file")
+            const requestPath = formData.get("path")
 
-            if (!file || !requestPath) return new NextResponse("Missing file or path", { status: 400 })
+            if (!(file instanceof File) || typeof requestPath !== 'string' || !requestPath) {
+                return new NextResponse("Missing file or path", { status: 400 })
+            }
 
             // Check permissions
             const hasAccess = await checkUserAccess(session.user.id, requestPath)
@@ -189,12 +270,21 @@ export async function POST(req: Request) {
             if (!isExternal && !filePath.startsWith(STORAGE_ROOT)) return new NextResponse("Invalid path", { status: 400 })
 
             const buffer = Buffer.from(await file.arrayBuffer())
-            await writeFile(filePath, buffer)
+            await fs.writeFile(filePath, buffer)
 
             return NextResponse.json({ success: true })
         }
 
-        const { action, path: requestPath, name, content, destination } = await req.json()
+        let rawRequest: unknown
+        try {
+            rawRequest = await req.json()
+        } catch {
+            return new NextResponse('Invalid request JSON', { status: 400 })
+        }
+
+        const request = parseFileActionRequest(rawRequest)
+        if (!request) return new NextResponse('Invalid request', { status: 400 })
+        const requestPath = request.path
 
         // Check permissions
         const hasAccess = await checkUserAccess(session.user.id, requestPath)
@@ -208,7 +298,7 @@ export async function POST(req: Request) {
             return new NextResponse("Invalid path", { status: 400 })
         }
 
-        switch (action) {
+        switch (request.action) {
             case 'create_folder': {
                 // Block folder creation in user's home directory (/users/{username}/)
                 // Users should only create folders inside Documents, Downloads, etc.
@@ -220,7 +310,7 @@ export async function POST(req: Request) {
                     )
                 }
 
-                const newFolderPath = path.join(fullPath, name)
+                const newFolderPath = path.join(fullPath, request.name)
                 if (!isExternal && !newFolderPath.startsWith(STORAGE_ROOT)) return new NextResponse("Invalid name", { status: 400 })
                 await fs.mkdir(newFolderPath)
                 return NextResponse.json({ success: true })
@@ -232,23 +322,23 @@ export async function POST(req: Request) {
             }
 
             case 'write_file': {
-                await fs.writeFile(fullPath, content)
+                await fs.writeFile(fullPath, request.content)
                 return NextResponse.json({ success: true })
             }
 
             case 'rename': {
-                const newPath = path.join(path.dirname(fullPath), name)
+                const newPath = path.join(path.dirname(fullPath), request.name)
                 if (!isExternal && !newPath.startsWith(STORAGE_ROOT)) return new NextResponse("Invalid name", { status: 400 })
                 await fs.rename(fullPath, newPath)
                 return NextResponse.json({ success: true })
             }
 
             case 'copy': {
-                const { fullPath: destPath, isExternal: isDestExternal } = resolvePath(destination)
+                const { fullPath: destPath, isExternal: isDestExternal } = resolvePath(request.destination)
                 if (!isDestExternal && !destPath.startsWith(STORAGE_ROOT)) return new NextResponse("Invalid destination", { status: 400 })
 
                 // Check destination permissions
-                const hasDestAccess = await checkUserAccess(session.user.id, destination)
+                const hasDestAccess = await checkUserAccess(session.user.id, request.destination)
                 if (!hasDestAccess) {
                     return new NextResponse("Access denied to destination folder", { status: 403 })
                 }
@@ -258,11 +348,11 @@ export async function POST(req: Request) {
             }
 
             case 'move': {
-                const { fullPath: destPath, isExternal: isDestExternal } = resolvePath(destination)
+                const { fullPath: destPath, isExternal: isDestExternal } = resolvePath(request.destination)
                 if (!isDestExternal && !destPath.startsWith(STORAGE_ROOT)) return new NextResponse("Invalid destination", { status: 400 })
 
                 // Check destination permissions
-                const hasDestAccess = await checkUserAccess(session.user.id, destination)
+                const hasDestAccess = await checkUserAccess(session.user.id, request.destination)
                 if (!hasDestAccess) {
                     return new NextResponse("Access denied to destination folder", { status: 403 })
                 }
@@ -272,9 +362,6 @@ export async function POST(req: Request) {
             }
 
             case 'zip': {
-                const archiver = require('archiver')
-                const { createWriteStream } = require('fs')
-
                 // Determine zip file name and path
                 const stats = await fs.stat(fullPath)
                 const baseName = path.basename(fullPath)
@@ -289,8 +376,8 @@ export async function POST(req: Request) {
                         resolve(NextResponse.json({ success: true, file: zipName }))
                     })
 
-                    archive.on('error', (err: any) => {
-                        reject(new NextResponse(`Zip error: ${err.message}`, { status: 500 }))
+                    archive.on('error', (error: Error) => {
+                        reject(new NextResponse(`Zip error: ${error.message}`, { status: 500 }))
                     })
 
                     archive.pipe(output)
@@ -306,8 +393,6 @@ export async function POST(req: Request) {
             }
 
             case 'unzip': {
-                const AdmZip = require('adm-zip')
-
                 // Extract to a folder with the same name as the zip (without .zip extension)
                 const extractDir = fullPath.replace(/\.zip$/i, '')
 
@@ -315,18 +400,15 @@ export async function POST(req: Request) {
                     const zip = new AdmZip(fullPath)
                     zip.extractAllTo(extractDir, true) // true = overwrite
                     return NextResponse.json({ success: true })
-                } catch (err: any) {
-                    return new NextResponse(`Unzip error: ${err.message}`, { status: 500 })
+                } catch (error: unknown) {
+                    return new NextResponse(`Unzip error: ${getErrorMessage(error)}`, { status: 500 })
                 }
             }
-
-            default:
-                return new NextResponse("Invalid action", { status: 400 })
         }
 
-    } catch (e: any) {
-        console.error(e)
-        return new NextResponse("Internal Server Error: " + e.message, { status: 500 })
+    } catch (error: unknown) {
+        console.error(error)
+        return new NextResponse(`Internal Server Error: ${getErrorMessage(error)}`, { status: 500 })
     }
 }
 
@@ -377,14 +459,14 @@ export async function DELETE(req: Request) {
 
                 const configPath = path.join(process.cwd(), 'config', 'folders.json')
                 const configData = await fs.readFile(configPath, 'utf-8')
-                const configuredFolders = JSON.parse(configData)
+                const configuredFolders = parseConfiguredFolders(configData)
 
                 // Check if this exact folder is protected
-                const isDirectlyProtected = configuredFolders.some((f: any) => f.path === requestPath)
+                const isDirectlyProtected = configuredFolders.some(folder => folder.path === requestPath)
 
                 // Check if this folder contains any protected subfolders
-                const containsProtectedSubfolders = configuredFolders.some((f: any) =>
-                    f.path.startsWith(requestPath + '/')
+                const containsProtectedSubfolders = configuredFolders.some(folder =>
+                    folder.path.startsWith(requestPath + '/')
                 )
 
                 if (isDirectlyProtected) {
@@ -396,8 +478,8 @@ export async function DELETE(req: Request) {
 
                 if (containsProtectedSubfolders) {
                     const protectedChildren = configuredFolders
-                        .filter((f: any) => f.path.startsWith(requestPath + '/'))
-                        .map((f: any) => f.path)
+                        .filter(folder => folder.path.startsWith(requestPath + '/'))
+                        .map(folder => folder.path)
                         .join(', ')
 
                     return new NextResponse(
@@ -406,7 +488,7 @@ export async function DELETE(req: Request) {
                     )
                 }
             }
-        } catch (error) {
+        } catch {
             // If config doesn't exist or file doesn't exist, continue with deletion
         }
 
@@ -417,20 +499,20 @@ export async function DELETE(req: Request) {
         if (isDirectory) {
             try {
                 const configPath = path.join(process.cwd(), 'config', 'folders.json')
-                let configuredFolders = []
+                let configuredFolders: ConfiguredFolder[] = []
 
                 try {
                     const configData = await fs.readFile(configPath, 'utf-8')
-                    configuredFolders = JSON.parse(configData)
+                    configuredFolders = parseConfiguredFolders(configData)
                 } catch {
                     // Config doesn't exist, nothing to clean up
                     return NextResponse.json({ success: true })
                 }
 
                 // Remove the deleted folder and any subfolders from the config
-                const updatedFolders = configuredFolders.filter((f: any) => {
+                const updatedFolders = configuredFolders.filter(folder => {
                     // Remove if exact match or if it's a subfolder
-                    return f.path !== requestPath && !f.path.startsWith(requestPath + '/')
+                    return folder.path !== requestPath && !folder.path.startsWith(requestPath + '/')
                 })
 
                 // Save updated config if something was removed
@@ -445,8 +527,8 @@ export async function DELETE(req: Request) {
 
         return NextResponse.json({ success: true })
 
-    } catch (e: any) {
-        console.error(e)
+    } catch (error: unknown) {
+        console.error(error)
         return new NextResponse("Internal Server Error", { status: 500 })
     }
 }

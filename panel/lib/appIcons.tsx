@@ -127,9 +127,9 @@ export function getIconBySlug(slug: string): AppIcon | undefined {
 
     // 2. Try to find in full catalog
     // Find the icon object in SimpleIcons exports by converting to values
-    const foundIcon = Object.values(SimpleIcons).find((icon: any) =>
+    const foundIcon = Object.values(SimpleIcons).find(icon =>
         icon && icon.slug === slug
-    ) as any
+    )
 
     if (foundIcon) {
         return {
@@ -146,20 +146,11 @@ export function getIconBySlug(slug: string): AppIcon | undefined {
 export function searchIcons(query: string): AppIcon[] {
     const lowerQuery = query.toLowerCase()
 
-    // First check popular apps for efficient matches
-    const popularMatches = popularApps.filter(app =>
-        app.name.toLowerCase().includes(lowerQuery) ||
-        app.slug.toLowerCase().includes(lowerQuery)
-    )
-
-    // If we have enough popular matches, return them to be faster
-    // But if user wants specific ones, we should search all
-
     // Search entire catalog
     // Convert SimpleIcons exports to array
     const allIcons = Object.values(SimpleIcons)
-        .filter((icon: any) => icon && icon.title && icon.slug && icon.svg)
-        .map((icon: any) => ({
+        .filter(icon => icon && icon.title && icon.slug && icon.svg)
+        .map(icon => ({
             name: icon.title,
             slug: icon.slug,
             color: '#' + icon.hex,

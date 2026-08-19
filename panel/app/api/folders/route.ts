@@ -1,6 +1,7 @@
 import { auth } from "@/auth"
 import { NextResponse } from "next/server"
 import { getUserById } from "@/lib/users"
+import { getErrorMessage } from '@/lib/validation'
 
 export async function GET() {
     const session = await auth()
@@ -14,8 +15,8 @@ export async function GET() {
 
         // Return user's folders with metadata
         return NextResponse.json(user.folders)
-    } catch (error: any) {
-        return new NextResponse("Internal Server Error: " + error.message, { status: 500 })
+    } catch (error: unknown) {
+        return new NextResponse(`Internal Server Error: ${getErrorMessage(error)}`, { status: 500 })
     }
 }
 

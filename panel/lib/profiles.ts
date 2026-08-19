@@ -11,6 +11,8 @@ export interface UserUsage {
 }
 
 export async function getUserUsage(userId: number, username: string): Promise<UserUsage> {
+    void userId
+    void username
     // Stub implementation to fix build
     // In a real implementation, this would query the database or file system
     return {

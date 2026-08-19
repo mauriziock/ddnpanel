@@ -24,6 +24,18 @@ jobs:
       working-directory: ./panel
       run: pnpm install --frozen-lockfile
 
+    - name: Test
+      working-directory: ./panel
+      run: pnpm test
+
+    - name: Lint
+      working-directory: ./panel
+      run: pnpm lint
+
+    - name: Type check
+      working-directory: ./panel
+      run: pnpm typecheck
+
     - name: Build
       working-directory: ./panel
       run: pnpm run build

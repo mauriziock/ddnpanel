@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useEffect, useCallback, useRef } from 'react'
+import React, { useState, useEffect, useCallback, useEffectEvent, useMemo, useRef } from 'react'
 import { useDropzone } from 'react-dropzone'
 import FileEditor from './FileEditor'
 import ContextMenu from './ContextMenu'
@@ -27,13 +27,63 @@ interface FileManagerProps {
     siteId: number
 }
 
+interface FileActionPayload {
+    path?: string
+    name?: string
+    destination?: string
+    targets?: string[]
+}
+
+const isFileData = (value: unknown): value is FileData => {
+    if (typeof value !== 'object' || value === null) return false
+    const candidate = value as Record<string, unknown>
+    return typeof candidate.id === 'string'
+        && typeof candidate.name === 'string'
+        && typeof candidate.isDir === 'boolean'
+}
+
+const getErrorMessage = (error: unknown, fallback: string) => (
+    error instanceof Error && error.message ? error.message : fallback
+)
+
+let operationSequence = 0
+const createOperationId = () => {
+    operationSequence += 1
+    return `operation-${operationSequence}`
+}
+
+const sortFiles = (
+    filesToSort: FileData[],
+    config: { key: keyof FileData, direction: 'asc' | 'desc' },
+) => [...filesToSort].sort((a, b) => {
+    if (a.isDir !== b.isDir) return a.isDir ? -1 : 1
+
+    let valA = a[config.key]
+    let valB = b[config.key]
+
+    if (valA === undefined) valA = ''
+    if (valB === undefined) valB = ''
+
+    if (config.key === 'modDate' && typeof valA === 'string' && typeof valB === 'string') {
+        const dateA = new Date(valA).getTime()
+        const dateB = new Date(valB).getTime()
+        return config.direction === 'asc' ? dateA - dateB : dateB - dateA
+    }
+    if (typeof valA === 'string' && typeof valB === 'string') {
+        return config.direction === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA)
+    }
+    if (typeof valA === 'number' && typeof valB === 'number') {
+        return config.direction === 'asc' ? valA - valB : valB - valA
+    }
+    return 0
+})
+
 export default function FileManager({ siteId }: FileManagerProps) {
     const { openWindow } = useWindows()
     const [files, setFiles] = useState<FileData[]>([])
-    const [currentPath, setCurrentPath] = useState('/public') // Will be updated on mount
+    const [currentPath, setCurrentPath] = useState('')
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState('')
-    const [userFolders, setUserFolders] = useState<string[]>([]) // Store user's allowed folders
 
     // Editor State (REMOVED - migrated)
     // const [editorOpen, setEditorOpen] = useState(false)
@@ -83,6 +133,8 @@ export default function FileManager({ siteId }: FileManagerProps) {
         showCancel?: boolean
     }>({ isOpen: false, title: '', message: '', type: 'info' })
 
+    const sortedFiles = useMemo(() => sortFiles(files, sortConfig), [files, sortConfig])
+
     const showDialog = (title: string, message: string, type: 'info' | 'error' | 'warning' | 'success' = 'info') => {
         setDialog({ isOpen: true, title, message, type })
     }
@@ -92,141 +144,38 @@ export default function FileManager({ siteId }: FileManagerProps) {
     }
 
     // Helper to add operation
-    const addOperation = (type: Operation['type'], name: string) => {
-        const id = Math.random().toString(36).substr(2, 9)
+    const addOperation = useCallback((type: Operation['type'], name: string) => {
+        const id = createOperationId()
         setOperations(prev => [...prev, {
             id, type, name, progress: 0, status: 'processing'
         }])
         return id
-    }
+    }, [])
 
     // Helper to update operation
-    const updateOperation = (id: string, updates: Partial<Operation>) => {
+    const updateOperation = useCallback((id: string, updates: Partial<Operation>) => {
         setOperations(prev => prev.map(op => op.id === id ? { ...op, ...updates } : op))
-    }
+    }, [])
 
     // Helper to remove operation
-    const removeOperation = (id: string) => {
+    const removeOperation = useCallback((id: string) => {
         setOperations(prev => prev.filter(op => op.id !== id))
-    }
+    }, [])
 
     const clearCompletedOperations = () => {
         setOperations(prev => prev.filter(op => op.status !== 'done' && op.status !== 'error'))
     }
 
-    // Fetch user's folders on mount
-    useEffect(() => {
-        const fetchUserFolders = async () => {
-            try {
-                const res = await fetch('/api/folders')
-                if (res.ok) {
-                    const folders = await res.json()
-                    const folderPaths = folders.map((f: any) => f.path)
-                    setUserFolders(folderPaths)
-                    // Set initial path to first folder (usually user's home)
-                    if (folders.length > 0) {
-                        setCurrentPath(folders[0].path)
-                    }
-                }
-            } catch (error) {
-                console.error('Failed to fetch user folders:', error)
-            }
-        }
-        fetchUserFolders()
-    }, [])
-
-    useEffect(() => {
-        if (currentPath) {
-            fetchFiles(currentPath)
-        }
-    }, [currentPath])
-
-    // Keyboard shortcuts
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            // Ignore if user is typing in an input
-            if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-                return
-            }
-
-            const selected = getSelectedFiles()
-
-            // Delete - Delete selected files
-            if (e.key === 'Delete' && selected.length > 0) {
-                e.preventDefault()
-                if (selected.length === 1) {
-                    handleDelete(selected[0])
-                } else {
-                    handleBulkDelete()
-                }
-            }
-
-            // F2 - Rename (only if single file selected)
-            if (e.key === 'F2' && selected.length === 1) {
-                e.preventDefault()
-                handleRename(selected[0])
-            }
-
-            // Ctrl+A - Select all
-            if (e.ctrlKey && e.key === 'a') {
-                e.preventDefault()
-                const allIds = new Set(files.map(f => f.id))
-                setSelectedIds(allIds)
-            }
-
-            // Ctrl+C - Copy
-            if (e.ctrlKey && e.key === 'c' && selected.length > 0) {
-                e.preventDefault()
-                handleCopy()
-            }
-
-            // Ctrl+X - Cut
-            if (e.ctrlKey && e.key === 'x' && selected.length > 0) {
-                e.preventDefault()
-                handleCut()
-            }
-
-            // Ctrl+V - Paste
-            if (e.ctrlKey && e.key === 'v' && clipboard) {
-                e.preventDefault()
-                handlePaste()
-            }
-
-            // Escape - Deselect all
-            if (e.key === 'Escape') {
-                setSelectedIds(new Set())
-                setContextMenu(null)
-            }
-
-            // Backspace - Go up one level
-            if (e.key === 'Backspace' && currentPath !== '/') {
-                e.preventDefault()
-                handleUp()
-            }
-
-            // Enter - Open selected file/folder (only if single selection)
-            if (e.key === 'Enter' && selected.length === 1) {
-                e.preventDefault()
-                handleOpen(selected[0])
-            }
-        }
-
-        window.addEventListener('keydown', handleKeyDown)
-        return () => window.removeEventListener('keydown', handleKeyDown)
-    }, [files, selectedIds, clipboard, currentPath])
-
-    const fetchFiles = async (path: string) => {
+    const fetchFiles = useCallback(async (path: string) => {
         setLoading(true)
         setError('')
         try {
             const res = await fetch(`/api/files?path=${encodeURIComponent(path)}`)
             if (!res.ok) throw new Error('Failed to fetch files')
-            const data = await res.json()
+            const data: unknown = await res.json()
+            if (!Array.isArray(data)) throw new Error('Invalid files response')
 
-            // Client-side sorting
-            const sorted = sortFiles(data, sortConfig)
-
-            setFiles(sorted)
+            setFiles(data.filter(isFileData))
             setSelectedIds(new Set()) // Clear selection on navigate
         } catch (err) {
             setError('Failed to load files')
@@ -234,35 +183,40 @@ export default function FileManager({ siteId }: FileManagerProps) {
         } finally {
             setLoading(false)
         }
-    }
+    }, [])
 
-    const sortFiles = (filesToSort: FileData[], config: { key: keyof FileData, direction: 'asc' | 'desc' }) => {
-        return [...filesToSort].sort((a, b) => {
-            // Always directories first
-            if (a.isDir !== b.isDir) return a.isDir ? -1 : 1
-
-            let valA = a[config.key]
-            let valB = b[config.key]
-
-            // Handle undefined/null
-            if (valA === undefined) valA = ''
-            if (valB === undefined) valB = ''
-
-            if (typeof valA === 'string' && typeof valB === 'string') {
-                return config.direction === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA)
+    useEffect(() => {
+        let cancelled = false
+        const timeoutId = window.setTimeout(async () => {
+            let initialPath = '/public'
+            try {
+                const res = await fetch('/api/folders')
+                if (res.ok) {
+                    const folders: unknown = await res.json()
+                    if (Array.isArray(folders)) {
+                        const firstFolder = folders.find(folder => (
+                            typeof folder === 'object'
+                            && folder !== null
+                            && typeof (folder as Record<string, unknown>).path === 'string'
+                        )) as Record<string, unknown> | undefined
+                        if (typeof firstFolder?.path === 'string') initialPath = firstFolder.path
+                    }
+                }
+            } catch (error) {
+                console.error('Failed to fetch user folders:', error)
             }
-            if (typeof valA === 'number' && typeof valB === 'number') {
-                return config.direction === 'asc' ? valA - valB : valB - valA
+
+            if (!cancelled) {
+                setCurrentPath(initialPath)
+                await fetchFiles(initialPath)
             }
-            // For dates, convert to timestamp for comparison
-            if (config.key === 'modDate' && typeof valA === 'string' && typeof valB === 'string') {
-                const dateA = new Date(valA).getTime()
-                const dateB = new Date(valB).getTime()
-                return config.direction === 'asc' ? dateA - dateB : dateB - dateA
-            }
-            return 0
-        })
-    }
+        }, 0)
+
+        return () => {
+            cancelled = true
+            window.clearTimeout(timeoutId)
+        }
+    }, [fetchFiles])
 
     const handleSort = (key: keyof FileData) => {
         let direction: 'asc' | 'desc' = 'asc'
@@ -270,11 +224,11 @@ export default function FileManager({ siteId }: FileManagerProps) {
             direction = 'desc'
         }
         setSortConfig({ key, direction })
-        setFiles(prev => sortFiles(prev, { key, direction }))
     }
 
     const handleNavigate = (path: string) => {
         setCurrentPath(path)
+        void fetchFiles(path)
     }
 
     const handleSelection = (e: React.MouseEvent, file: FileData) => {
@@ -292,15 +246,15 @@ export default function FileManager({ siteId }: FileManagerProps) {
             }
         } else if (e.shiftKey && lastSelectedId.current) {
             // Range
-            const lastIdx = files.findIndex(f => f.id === lastSelectedId.current)
-            const currIdx = files.findIndex(f => f.id === file.id)
+            const lastIdx = sortedFiles.findIndex(f => f.id === lastSelectedId.current)
+            const currIdx = sortedFiles.findIndex(f => f.id === file.id)
             if (lastIdx !== -1 && currIdx !== -1) {
                 const start = Math.min(lastIdx, currIdx)
                 const end = Math.max(lastIdx, currIdx)
                 // If ctrl was not held, usually shift clears others, but let's keep it simple: add range
                 if (!e.ctrlKey) newSelected.clear()
                 for (let i = start; i <= end; i++) {
-                    newSelected.add(files[i].id)
+                    newSelected.add(sortedFiles[i].id)
                 }
             }
         } else {
@@ -321,10 +275,29 @@ export default function FileManager({ siteId }: FileManagerProps) {
         if (currentPath === '/') return
         const parts = currentPath.split('/').filter(Boolean)
         parts.pop()
-        setCurrentPath('/' + parts.join('/'))
+        handleNavigate('/' + parts.join('/'))
     }
 
     // --- Actions ---
+
+    const performAction = async (action: Operation['type'], payload: FileActionPayload) => {
+        const opName = payload.name || (payload.path ? payload.path.split('/').pop() : undefined) || 'Operation'
+        const opId = addOperation(action, opName)
+
+        try {
+            const res = await fetch('/api/files', {
+                method: 'POST',
+                body: JSON.stringify({ action, ...payload })
+            })
+            if (!res.ok) throw new Error(`Failed to ${action}`)
+
+            updateOperation(opId, { status: 'done', progress: 100 })
+            await fetchFiles(currentPath)
+            window.setTimeout(() => removeOperation(opId), 3000)
+        } catch {
+            updateOperation(opId, { status: 'error', error: 'Failed' })
+        }
+    }
 
     const handleCreateFolder = () => {
         setShowCreateFolderModal(true)
@@ -338,7 +311,7 @@ export default function FileManager({ siteId }: FileManagerProps) {
         setNewFolderName('')
     }
 
-    const handleRename = async (file: FileData) => {
+    const handleRename = (file: FileData) => {
         setRenamingFile(file)
         setRenameValue(file.name)
         setShowRenameModal(true)
@@ -355,7 +328,7 @@ export default function FileManager({ siteId }: FileManagerProps) {
         setRenameValue('')
     }
 
-    const handleDelete = async (file: FileData) => {
+    const handleDelete = (file: FileData) => {
         showConfirm(
             'Delete File',
             `Are you sure you want to delete "${file.name}"?`,
@@ -368,16 +341,12 @@ export default function FileManager({ siteId }: FileManagerProps) {
                         const errorText = await res.text()
                         throw new Error(errorText || 'Failed to delete')
                     }
-                    fetchFiles(currentPath)
-                } catch (err: any) {
-                    showDialog('Error', err.message || "Error deleting file", 'error')
+                    await fetchFiles(currentPath)
+                } catch (error: unknown) {
+                    showDialog('Error', getErrorMessage(error, 'Error deleting file'), 'error')
                 }
             }
         )
-    }
-
-    const handleZip = async (file: FileData) => {
-        await performAction('zip', { path: file.id })
     }
 
     const handleUnzip = async (file: FileData) => {
@@ -391,29 +360,6 @@ export default function FileManager({ siteId }: FileManagerProps) {
             <FileEditor file={{ name: file.name, path: file.id }} siteId={siteId} onSave={() => fetchFiles(currentPath)} />,
             <FileText className="w-6 h-6 text-primary-500" />
         )
-    }
-
-    const performAction = async (action: string, payload: any) => {
-        const opType = action as Operation['type']
-        const opName = payload.name || (payload.path ? payload.path.split('/').pop() : 'Operation')
-        const opId = addOperation(opType, opName)
-
-        try {
-            const res = await fetch(`/api/files`, {
-                method: 'POST',
-                body: JSON.stringify({ action, ...payload })
-            })
-            if (!res.ok) throw new Error(`Failed to ${action}`)
-
-            updateOperation(opId, { status: 'done', progress: 100 })
-            fetchFiles(currentPath)
-
-            // Auto remove after 3 seconds if successful
-            setTimeout(() => removeOperation(opId), 3000)
-        } catch (err) {
-            updateOperation(opId, { status: 'error', error: 'Failed' })
-            // alert(`Error performing ${action}`) // Dialog shows error now
-        }
     }
 
     // --- Clipboard & Context Menu Actions ---
@@ -435,7 +381,7 @@ export default function FileManager({ siteId }: FileManagerProps) {
     }
 
     const getSelectedFiles = () => {
-        return files.filter(f => selectedIds.has(f.id))
+        return sortedFiles.filter(f => selectedIds.has(f.id))
     }
 
     const handleCopy = () => {
@@ -498,12 +444,12 @@ export default function FileManager({ siteId }: FileManagerProps) {
                             const errorText = await res.text()
                             errors.push(`${file.name}: ${errorText}`)
                         }
-                    } catch (err: any) {
-                        errors.push(`${file.name}: ${err.message}`)
+                    } catch (error: unknown) {
+                        errors.push(`${file.name}: ${getErrorMessage(error, 'Unknown error')}`)
                     }
                 }
 
-                fetchFiles(currentPath)
+                await fetchFiles(currentPath)
                 setSelectedIds(new Set())
 
                 if (errors.length > 0) {
@@ -656,6 +602,64 @@ export default function FileManager({ siteId }: FileManagerProps) {
         return options
     }
 
+    const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+
+        const selected = getSelectedFiles()
+
+        if (event.key === 'Delete' && selected.length > 0) {
+            event.preventDefault()
+            if (selected.length === 1) handleDelete(selected[0])
+            else void handleBulkDelete()
+        }
+
+        if (event.key === 'F2' && selected.length === 1) {
+            event.preventDefault()
+            handleRename(selected[0])
+        }
+
+        if (event.ctrlKey && event.key === 'a') {
+            event.preventDefault()
+            setSelectedIds(new Set(sortedFiles.map(file => file.id)))
+        }
+
+        if (event.ctrlKey && event.key === 'c' && selected.length > 0) {
+            event.preventDefault()
+            handleCopy()
+        }
+
+        if (event.ctrlKey && event.key === 'x' && selected.length > 0) {
+            event.preventDefault()
+            handleCut()
+        }
+
+        if (event.ctrlKey && event.key === 'v' && clipboard) {
+            event.preventDefault()
+            void handlePaste()
+        }
+
+        if (event.key === 'Escape') {
+            setSelectedIds(new Set())
+            setContextMenu(null)
+        }
+
+        if (event.key === 'Backspace' && currentPath !== '/') {
+            event.preventDefault()
+            handleUp()
+        }
+
+        if (event.key === 'Enter' && selected.length === 1) {
+            event.preventDefault()
+            handleOpen(selected[0])
+        }
+    })
+
+    useEffect(() => {
+        const handleKeyDown = (event: KeyboardEvent) => onKeyDown(event)
+        window.addEventListener('keydown', handleKeyDown)
+        return () => window.removeEventListener('keydown', handleKeyDown)
+    }, [])
+
     // --- Upload ---
 
     const onDrop = useCallback(async (acceptedFiles: File[]) => {
@@ -695,7 +699,7 @@ export default function FileManager({ siteId }: FileManagerProps) {
             xhr.open('POST', `/api/files`)
             xhr.send(formData)
         }
-    }, [currentPath, siteId, addOperation, updateOperation, fetchFiles, removeOperation])
+    }, [currentPath, addOperation, updateOperation, fetchFiles, removeOperation])
 
     const { getRootProps, getInputProps, isDragActive } = useDropzone({
         onDrop,
@@ -712,24 +716,12 @@ export default function FileManager({ siteId }: FileManagerProps) {
         return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i]
     }
 
-    function formatBytes(bytes: number, decimals = 2) {
-        if (!+bytes) return '0 Bytes'
-        const k = 1024
-        const dm = decimals < 0 ? 0 : decimals
-        const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB']
-        const i = Math.floor(Math.log(bytes) / Math.log(k))
-        return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`
-    }
-
     return (
         <div className="flex h-[600px] bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
             {/* Sidebar */}
             <FileManagerSidebar
                 currentPath={currentPath}
-                onNavigate={(path) => {
-                    setCurrentPath(path)
-                    fetchFiles(path)
-                }}
+                onNavigate={handleNavigate}
             />
 
             {/* Main Content */}
@@ -809,7 +801,7 @@ export default function FileManager({ siteId }: FileManagerProps) {
                             <div className="flex justify-center items-center h-full text-gray-400">Loading...</div>
                         ) : error ? (
                             <div className="flex justify-center items-center h-full text-red-500">{error}</div>
-                        ) : files.length === 0 ? (
+                        ) : sortedFiles.length === 0 ? (
                             <div className="flex justify-center items-center h-full text-gray-400">Empty directory</div>
                         ) : (
                             <>
@@ -834,7 +826,7 @@ export default function FileManager({ siteId }: FileManagerProps) {
                                                     </tr>
                                                 </thead>
                                                 <tbody className="bg-white divide-y divide-gray-200">
-                                                    {files.map((file) => (
+                                                    {sortedFiles.map((file) => (
                                                         <tr
                                                             key={file.id}
                                                             className={`hover:bg-blue-50 cursor-pointer select-none
@@ -873,7 +865,7 @@ export default function FileManager({ siteId }: FileManagerProps) {
                                     </div>
                                 ) : (
                                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-                                        {files.map((file) => (
+                                        {sortedFiles.map((file) => (
                                             <div
                                                 key={file.id}
                                                 className={`flex flex-col items-center p-4 rounded-lg group transition-colors cursor-pointer select-none border border-transparent

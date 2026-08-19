@@ -1,11 +1,12 @@
 import { useState } from 'react'
+import Image from 'next/image'
 import { User as UserIcon, Lock, Save, Image as ImageIcon, Upload, Edit2, Trash2, Plus } from 'lucide-react'
 import { type User } from '@/lib/users'
-import { type Wallpaper, DEFAULT_WALLPAPERS } from '@/lib/wallpapers'
+import { type Wallpaper } from '@/lib/wallpapers'
 import { useSettings } from './SettingsContext'
 
 interface UserProfileProps {
-    user: any
+    user: Pick<User, 'id' | 'username' | 'role'>
     allWallpapers: Wallpaper[]
     selectedWallpaper: string
     handleSetWallpaper: (url: string) => Promise<void>
@@ -61,7 +62,7 @@ export default function UserProfile({
                 const data = await res.json()
                 alert(data.error || 'Failed to change password')
             }
-        } catch (error) {
+        } catch {
             alert('Error changing password')
         } finally {
             setSaving(false)
@@ -104,7 +105,10 @@ export default function UserProfile({
                         </div>
                         <select
                             value={language}
-                            onChange={(e) => setLanguage(e.target.value as any)}
+                            onChange={(e) => {
+                                const language = e.target.value
+                                if (language === 'en' || language === 'es') setLanguage(language)
+                            }}
                             className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all outline-none font-medium"
                         >
                             <option value="en">English (US)</option>
@@ -261,10 +265,13 @@ export default function UserProfile({
                                             }`}
                                         onClick={() => !editMode && handleSetWallpaper(wallpaper.url)}
                                     >
-                                        <img
+                                        <Image
                                             src={wallpaper.url}
                                             alt={wallpaper.name}
-                                            className="w-full h-full object-cover"
+                                            fill
+                                            sizes="(min-width: 768px) 33vw, 50vw"
+                                            className="object-cover"
+                                            unoptimized
                                         />
 
                                         {/* Active Indicator */}

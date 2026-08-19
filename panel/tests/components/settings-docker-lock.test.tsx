@@ -29,9 +29,16 @@ interface DockerContainerFixture {
 const adminUser = {
     id: 'admin-id',
     username: 'admin',
-    role: 'admin',
+    role: 'admin' as const,
     folders: [],
     wallpaper: '/wallpapers/default1.jpg',
+}
+
+const regularUser = {
+    ...adminUser,
+    id: 'user-id',
+    username: 'user',
+    role: 'user' as const,
 }
 
 const container = (name: string, isProtected = false): DockerContainerFixture => ({
@@ -65,6 +72,27 @@ describe('Settings Docker protection', () => {
     afterEach(() => {
         cleanup()
         vi.unstubAllGlobals()
+    })
+
+    it('does not load admin-only users, folders, or Docker data for a regular user', async () => {
+        const fetchMock = vi.mocked(fetch)
+        fetchMock.mockImplementation(async (input) => {
+            const url = String(input)
+            if (url === '/api/users') return response([])
+            if (url === '/api/folders/config') return response([])
+            if (url === '/api/wallpapers') return response([])
+            if (url === '/api/docker/containers') return response([])
+            throw new Error(`Unexpected request: ${url}`)
+        })
+
+        render(<SettingsClient user={regularUser} />)
+
+        await waitFor(() => {
+            expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/wallpapers')).toBe(true)
+        })
+        expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/users')).toBe(false)
+        expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/folders/config')).toBe(false)
+        expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/docker/containers')).toBe(false)
     })
 
     it('reverts the optimistic toggle and shows an inline error for a failed save', async () => {

@@ -1,6 +1,7 @@
 import { auth } from "@/auth"
 import { NextResponse } from "next/server"
 import { updateUser } from "@/lib/users"
+import { getErrorMessage, isRecord } from '@/lib/validation'
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
     const session = await auth()
@@ -16,19 +17,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     try {
-        const { password } = await req.json()
+        const body: unknown = await req.json()
 
-        if (!password || password.length < 4) {
+        if (!isRecord(body) || typeof body.password !== 'string' || body.password.length < 4) {
             return new NextResponse("Password must be at least 4 characters", { status: 400 })
         }
 
-        const updatedUser = await updateUser(id, { password })
+        const updatedUser = await updateUser(id, { password: body.password })
         if (!updatedUser) {
             return new NextResponse("User not found", { status: 404 })
         }
 
         return NextResponse.json({ success: true })
-    } catch (error: any) {
-        return new NextResponse("Internal Server Error: " + error.message, { status: 500 })
+    } catch (error: unknown) {
+        return new NextResponse(`Internal Server Error: ${getErrorMessage(error)}`, { status: 500 })
     }
 }

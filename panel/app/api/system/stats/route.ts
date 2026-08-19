@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server'
 import si from 'systeminformation'
 
+const finiteNumber = (value: number) => Number.isFinite(value) ? value : 0
+const roundedFinite = (value: number) => Math.round(finiteNumber(value))
+
 export async function GET() {
     try {
         const [cpu, mem, disk] = await Promise.all([
@@ -9,27 +12,32 @@ export async function GET() {
             si.fsSize()
         ])
 
+        const memoryTotal = finiteNumber(mem.total)
+        const memoryAvailable = finiteNumber(mem.available)
+        const memoryUsed = finiteNumber(memoryTotal - memoryAvailable)
+        const primaryDisk = disk[0]
+
         const stats = {
             cpu: {
-                usage: Math.round(cpu.currentLoad),
+                usage: roundedFinite(cpu.currentLoad),
                 cores: cpu.cpus.length
             },
             memory: {
-                total: mem.total,
-                used: mem.total - mem.available,
-                free: mem.available,
-                usagePercent: Math.round(((mem.total - mem.available) / mem.total) * 100)
+                total: memoryTotal,
+                used: memoryUsed,
+                free: memoryAvailable,
+                usagePercent: memoryTotal > 0 ? roundedFinite((memoryUsed / memoryTotal) * 100) : 0
             },
             disk: {
-                total: disk[0]?.size || 0,
-                used: disk[0]?.used || 0,
-                free: disk[0]?.available || 0,
-                usagePercent: Math.round((disk[0]?.use || 0))
+                total: finiteNumber(primaryDisk?.size || 0),
+                used: finiteNumber(primaryDisk?.used || 0),
+                free: finiteNumber(primaryDisk?.available || 0),
+                usagePercent: roundedFinite(primaryDisk?.use || 0)
             }
         }
 
         return NextResponse.json(stats)
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error('Error fetching system stats:', error)
         return NextResponse.json(
             { error: 'Failed to fetch system stats' },

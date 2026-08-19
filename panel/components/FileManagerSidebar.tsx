@@ -26,67 +26,96 @@ interface FileManagerSidebarProps {
     onNavigate: (path: string) => void
 }
 
+type FolderEntry = FolderAccess | string
+
+const isRecord = (value: unknown): value is Record<string, unknown> => (
+    typeof value === 'object' && value !== null
+)
+
+const isFolderAccess = (value: unknown): value is FolderAccess => (
+    isRecord(value)
+    && typeof value.path === 'string'
+    && (value.name === undefined || typeof value.name === 'string')
+    && (value.isDisk === undefined || typeof value.isDisk === 'boolean')
+    && (value.icon === undefined || typeof value.icon === 'string')
+)
+
+const isFolderEntry = (value: unknown): value is FolderEntry => (
+    typeof value === 'string' || isFolderAccess(value)
+)
+
+const isDrive = (value: unknown): value is Drive => (
+    isRecord(value)
+    && typeof value.name === 'string'
+    && typeof value.path === 'string'
+    && typeof value.size === 'string'
+    && typeof value.type === 'string'
+    && typeof value.isRemovable === 'boolean'
+)
+
+const fetchDrives = async (): Promise<Drive[]> => {
+    try {
+        const res = await fetch('/api/drives')
+        if (!res.ok) return []
+        const data: unknown = await res.json()
+        return Array.isArray(data) ? data.filter(isDrive) : []
+    } catch (error) {
+        console.error('Failed to fetch drives:', error)
+        return []
+    }
+}
+
+const fetchFolders = async (): Promise<FolderEntry[]> => {
+    try {
+        const userRes = await fetch('/api/folders')
+        const userData: unknown = userRes.ok ? await userRes.json() : []
+        const userFolders = Array.isArray(userData) ? userData.filter(isFolderEntry) : []
+
+        const configRes = await fetch('/api/folders/config')
+        const configData: unknown = configRes.ok ? await configRes.json() : []
+        const allFolders = Array.isArray(configData) ? configData.filter(isFolderAccess) : []
+
+        const userPaths = userFolders.map(folder => typeof folder === 'string' ? folder : folder.path)
+        const accessibleFolders = allFolders.filter(folder => (
+            userPaths.some(userPath => folder.path === userPath || folder.path.startsWith(`${userPath}/`))
+        ))
+
+        const mergedFolders: FolderEntry[] = [...userFolders]
+        accessibleFolders.forEach(configFolder => {
+            if (!mergedFolders.some(folder => (
+                (typeof folder === 'string' ? folder : folder.path) === configFolder.path
+            ))) {
+                mergedFolders.push(configFolder)
+            }
+        })
+
+        return mergedFolders
+    } catch (error) {
+        console.error('Failed to fetch folders:', error)
+        return []
+    }
+}
+
 export default function FileManagerSidebar({ currentPath, onNavigate }: FileManagerSidebarProps) {
-    const [folders, setFolders] = useState<(FolderAccess | string)[]>([])
+    const [folders, setFolders] = useState<FolderEntry[]>([])
     const [drives, setDrives] = useState<Drive[]>([])
     const [loading, setLoading] = useState(true)
 
     useEffect(() => {
+        let cancelled = false
         const fetchData = async () => {
-            await Promise.all([fetchFolders(), fetchDrives()])
-            setLoading(false)
-        }
-        fetchData()
-    }, [])
-
-    const fetchDrives = async () => {
-        try {
-            const res = await fetch('/api/drives')
-            if (res.ok) {
-                const data = await res.json()
-                setDrives(data)
+            const [nextFolders, nextDrives] = await Promise.all([fetchFolders(), fetchDrives()])
+            if (!cancelled) {
+                setFolders(nextFolders)
+                setDrives(nextDrives)
+                setLoading(false)
             }
-        } catch (error) {
-            console.error('Failed to fetch drives:', error)
         }
-    }
-
-    const fetchFolders = async () => {
-        try {
-            // First get user's accessible folders
-            const userRes = await fetch('/api/folders')
-            const userFolders = userRes.ok ? await userRes.json() : []
-
-            // Then get all registered folders from config
-            const configRes = await fetch('/api/folders/config')
-            const allFolders = configRes.ok ? await configRes.json() : []
-
-            // Filter to only show folders user has access to
-            const userPaths = userFolders.map((f: any) => typeof f === 'string' ? f : f.path)
-            const accessibleFolders = allFolders.filter((f: any) =>
-                userPaths.some((userPath: string) =>
-                    f.path === userPath || f.path.startsWith(userPath + '/')
-                )
-            )
-
-            // Merge with user folders to ensure all are included
-            const mergedFolders = [...userFolders]
-            accessibleFolders.forEach((configFolder: any) => {
-                if (!mergedFolders.some((f: any) => {
-                    const path = typeof f === 'string' ? f : f.path
-                    return path === configFolder.path
-                })) {
-                    mergedFolders.push(configFolder)
-                }
-            })
-
-            setFolders(mergedFolders)
-        } catch (error) {
-            console.error('Failed to fetch folders:', error)
-        } finally {
-            // Loading is handled by Promise.all in useEffect
+        void fetchData()
+        return () => {
+            cancelled = true
         }
-    }
+    }, [])
 
     if (loading) {
         return (
@@ -115,7 +144,6 @@ export default function FileManagerSidebar({ currentPath, onNavigate }: FileMana
                     <div className="space-y-1 mt-1">
                         {folders
                             .filter(folder => {
-                                const folderPath = typeof folder === 'string' ? folder : folder.path
                                 const isDisk = typeof folder === 'string' ? false : folder.isDisk
                                 // Show non-disk folders in Quick Access
                                 return !isDisk

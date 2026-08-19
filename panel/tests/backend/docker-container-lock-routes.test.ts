@@ -12,6 +12,7 @@ vi.mock('@/lib/dockerConfig', () => ({ getDockerConfig: mocked.getDockerConfig }
 
 import { POST as startContainer } from '@/app/api/docker/containers/[id]/start/route'
 import { POST as stopContainer } from '@/app/api/docker/containers/[id]/stop/route'
+import { GET as listContainers } from '@/app/api/docker/containers/route'
 
 type ContainerAction = typeof startContainer
 
@@ -71,5 +72,48 @@ describe.each(actions)('%s protected container route', (_action, post) => {
 
         expect(response.status).toBe(403)
         expect(mocked.dockerRequest).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('container list response boundary', () => {
+    beforeEach(() => {
+        mocked.auth.mockResolvedValue({ user: { role: 'user' } })
+        mocked.getDockerConfig.mockResolvedValue({ protectedContainers: ['protected-app'] })
+        mocked.dockerRequest.mockReset()
+    })
+
+    it('maps a malformed successful Docker payload to a gateway error', async () => {
+        mocked.dockerRequest.mockResolvedValue({ status: 200, data: { unexpected: true } })
+
+        const response = await listContainers()
+
+        expect(response.status).toBe(502)
+        expect(await response.text()).toContain('Docker daemon error')
+    })
+
+    it('keeps the public container shape and protected flag', async () => {
+        mocked.dockerRequest.mockResolvedValue({
+            status: 200,
+            data: [{
+                Id: 'container-id-123456',
+                Names: ['/protected-app'],
+                Image: 'example/image:stable',
+                State: 'running',
+                Status: 'Up 1 hour',
+            }],
+        })
+
+        const response = await listContainers()
+
+        expect(response.status).toBe(200)
+        await expect(response.json()).resolves.toEqual([{
+            id: 'container-id-123456',
+            shortId: 'container-id',
+            name: 'protected-app',
+            image: 'example/image:stable',
+            state: 'running',
+            status: 'Up 1 hour',
+            protected: true,
+        }])
     })
 })

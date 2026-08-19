@@ -157,17 +157,30 @@ const themes: Record<Theme, string> = {
 
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined)
 
+const isLanguage = (value: string | null): value is Language => value === 'en' || value === 'es'
+const isTheme = (value: string | null): value is Theme => (
+    value === 'default'
+    || value === 'ocean'
+    || value === 'forest'
+    || value === 'sunset'
+    || value === 'midnight'
+)
+
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const [language, setLanguage] = useState<Language>('en')
     const [theme, setTheme] = useState<Theme>('default')
     const [mounted, setMounted] = useState(false)
 
     useEffect(() => {
-        const savedLang = localStorage.getItem('language') as Language
-        const savedTheme = localStorage.getItem('theme') as Theme
-        if (savedLang) setLanguage(savedLang)
-        if (savedTheme) setTheme(savedTheme)
-        setMounted(true)
+        const timeoutId = window.setTimeout(() => {
+            const savedLang = localStorage.getItem('language')
+            const savedTheme = localStorage.getItem('theme')
+            if (isLanguage(savedLang)) setLanguage(savedLang)
+            if (isTheme(savedTheme)) setTheme(savedTheme)
+            setMounted(true)
+        }, 0)
+
+        return () => window.clearTimeout(timeoutId)
     }, [])
 
     useEffect(() => {

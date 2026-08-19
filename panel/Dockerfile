@@ -19,7 +19,11 @@ COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1
 
-RUN corepack enable && pnpm run build
+RUN corepack enable \
+    && pnpm test \
+    && pnpm lint \
+    && pnpm typecheck \
+    && pnpm run build
 
 # Production image, copy all the files and run next
 FROM base AS runner

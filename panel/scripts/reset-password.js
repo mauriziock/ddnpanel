@@ -1,6 +1,6 @@
-const fs = require('fs');
-const path = require('path');
-const bcrypt = require('bcryptjs');
+import fs from 'node:fs';
+import path from 'node:path';
+import bcrypt from 'bcryptjs';
 
 const USERS_FILE = path.join(process.cwd(), 'config', 'users.json');
 

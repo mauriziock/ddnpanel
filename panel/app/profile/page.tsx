@@ -54,7 +54,7 @@ export default function ProfilePage() {
                 const errorText = await res.text()
                 setError(errorText)
             }
-        } catch (err) {
+        } catch {
             setError('An error occurred')
         } finally {
             setLoading(false)

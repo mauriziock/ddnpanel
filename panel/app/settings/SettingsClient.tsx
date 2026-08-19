@@ -1,22 +1,62 @@
 "use client"
 
-import { useState, useEffect } from 'react'
-import { Users, FolderOpen, Plus, Trash2, Edit2, Save, X, HardDrive, User as UserIcon, Image, Upload, Palette, Container, Lock, Unlock } from 'lucide-react'
+import { useState, useEffect, useCallback } from 'react'
+import { Users, FolderOpen, Plus, Trash2, Edit2, Save, X, HardDrive, User as UserIcon, Container, Lock, Unlock } from 'lucide-react'
+import NextImage from 'next/image'
 import { folderIcons, getFolderIcon } from '@/lib/folderIcons'
 import UserProfile from '@/components/UserProfile'
 import { useSettings } from '@/components/SettingsContext'
 import { type User, type FolderAccess } from '@/lib/users'
 import { DEFAULT_WALLPAPERS, type Wallpaper } from '@/lib/wallpapers'
 
-export default function SettingsClient({ user }: { user: any }) {
-    const { t, language, setLanguage, theme, setTheme } = useSettings()
-    const [users, setUsers] = useState<User[]>([])
-    const [loading, setLoading] = useState(true)
+type SettingsUser = Pick<User, 'id' | 'username' | 'role'> & Partial<Pick<User, 'folders' | 'wallpaper'>>
+type SafeUser = Omit<User, 'password'>
+
+function normalizeSafeUsers(value: unknown): SafeUser[] {
+    if (!Array.isArray(value)) return []
+
+    return value.flatMap((candidate) => {
+        if (typeof candidate !== 'object' || candidate === null) return []
+        const record = candidate as Record<string, unknown>
+        if (
+            typeof record.id !== 'string'
+            || typeof record.username !== 'string'
+            || (record.role !== 'admin' && record.role !== 'user')
+        ) return []
+
+        const folders: FolderAccess[] = Array.isArray(record.folders)
+            ? record.folders.flatMap((folder) => {
+                if (typeof folder === 'string') return [{ path: folder }]
+                if (typeof folder !== 'object' || folder === null) return []
+                const folderRecord = folder as Record<string, unknown>
+                if (typeof folderRecord.path !== 'string') return []
+                return [{
+                    path: folderRecord.path,
+                    name: typeof folderRecord.name === 'string' ? folderRecord.name : undefined,
+                    isDisk: typeof folderRecord.isDisk === 'boolean' ? folderRecord.isDisk : undefined,
+                    icon: typeof folderRecord.icon === 'string' ? folderRecord.icon : undefined,
+                }]
+            })
+            : []
+
+        return [{
+            id: record.id,
+            username: record.username,
+            role: record.role,
+            folders,
+            wallpaper: typeof record.wallpaper === 'string' ? record.wallpaper : undefined,
+        }]
+    })
+}
+
+export default function SettingsClient({ user }: { user: SettingsUser }) {
+    const { t } = useSettings()
+    const [users, setUsers] = useState<SafeUser[]>([])
+    const [loading, setLoading] = useState(user.role === 'admin')
     const [activeTab, setActiveTab] = useState<'users' | 'folders' | 'docker' | 'profile'>(user.role === 'admin' ? 'users' : 'profile')
 
     // Wallpaper state
     const [wallpapers, setWallpapers] = useState<Wallpaper[]>([])
-    const [editWallpapers, setEditWallpapers] = useState(false)
     const [uploadingWallpaper, setUploadingWallpaper] = useState(false)
     const [allWallpapers, setAllWallpapers] = useState<Wallpaper[]>([...DEFAULT_WALLPAPERS])
     const [selectedWallpaper, setSelectedWallpaper] = useState<string>(user.wallpaper || DEFAULT_WALLPAPERS[0].url)
@@ -25,7 +65,7 @@ export default function SettingsClient({ user }: { user: any }) {
 
     // User form state
     const [showUserForm, setShowUserForm] = useState(false)
-    const [editingUser, setEditingUser] = useState<User | null>(null)
+    const [editingUser, setEditingUser] = useState<SafeUser | null>(null)
     const [formData, setFormData] = useState({
         username: '',
         password: '',
@@ -57,19 +97,7 @@ export default function SettingsClient({ user }: { user: any }) {
     const [dockerSaving, setDockerSaving] = useState(false)
     const [dockerSaveError, setDockerSaveError] = useState<string | null>(null)
 
-    useEffect(() => {
-        fetchUsers()
-        fetchFolderConfig()
-        fetchWallpapers()
-    }, [])
-
-    useEffect(() => {
-        if (activeTab === 'docker' && user.role === 'admin') {
-            fetchDockerContainers()
-        }
-    }, [activeTab])
-
-    const fetchDockerContainers = async () => {
+    const fetchDockerContainers = useCallback(async () => {
         setDockerLoading(true)
         try {
             const res = await fetch('/api/docker/containers')
@@ -81,7 +109,7 @@ export default function SettingsClient({ user }: { user: any }) {
         } finally {
             setDockerLoading(false)
         }
-    }
+    }, [])
 
     const toggleProtected = async (containerName: string, currentlyProtected: boolean) => {
         if (dockerSaving) return
@@ -119,7 +147,7 @@ export default function SettingsClient({ user }: { user: any }) {
         }
     }
 
-    const fetchWallpapers = async () => {
+    const fetchWallpapers = useCallback(async () => {
         try {
             const res = await fetch('/api/wallpapers', { cache: 'no-store' })
             if (res.ok) {
@@ -131,7 +159,7 @@ export default function SettingsClient({ user }: { user: any }) {
         } catch (error) {
             console.error('Failed to fetch wallpapers:', error)
         }
-    }
+    }, [])
 
     const handleUploadWallpaper = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0]
@@ -221,28 +249,21 @@ export default function SettingsClient({ user }: { user: any }) {
         window.location.href = '/'
     }
 
-    const fetchUsers = async () => {
+    const fetchUsers = useCallback(async () => {
         try {
             const res = await fetch('/api/users')
             if (res.ok) {
-                const data = await res.json()
-                // Normalize old format to new format
-                const normalizedUsers = data.map((user: any) => ({
-                    ...user,
-                    folders: user.folders.map((f: any) =>
-                        typeof f === 'string' ? { path: f } : f
-                    )
-                }))
-                setUsers(normalizedUsers)
+                const data: unknown = await res.json()
+                setUsers(normalizeSafeUsers(data))
             }
         } catch (error) {
             console.error('Failed to fetch users:', error)
         } finally {
             setLoading(false)
         }
-    }
+    }, [])
 
-    const fetchFolderConfig = async () => {
+    const fetchFolderConfig = useCallback(async () => {
         try {
             const res = await fetch('/api/folders/config')
             if (res.ok) {
@@ -254,7 +275,25 @@ export default function SettingsClient({ user }: { user: any }) {
         } catch (error) {
             console.error('Failed to fetch folder config:', error)
         }
-    }
+    }, [])
+
+    useEffect(() => {
+        const load = setTimeout(() => {
+            void fetchWallpapers()
+            if (user.role === 'admin') {
+                void fetchUsers()
+                void fetchFolderConfig()
+            }
+        }, 0)
+        return () => clearTimeout(load)
+    }, [fetchFolderConfig, fetchUsers, fetchWallpapers, user.role])
+
+    useEffect(() => {
+        if (activeTab === 'docker' && user.role === 'admin') {
+            const refresh = setTimeout(() => void fetchDockerContainers(), 0)
+            return () => clearTimeout(refresh)
+        }
+    }, [activeTab, fetchDockerContainers, user.role])
 
     const saveFolderConfig = async (folders: FolderAccess[]) => {
         try {
@@ -282,7 +321,7 @@ export default function SettingsClient({ user }: { user: any }) {
             } else {
                 alert('Failed to create user')
             }
-        } catch (error) {
+        } catch {
             alert('Error creating user')
         }
     }
@@ -308,7 +347,7 @@ export default function SettingsClient({ user }: { user: any }) {
             } else {
                 alert('Failed to update user')
             }
-        } catch (error) {
+        } catch {
             alert('Error updating user')
         }
     }
@@ -326,7 +365,7 @@ export default function SettingsClient({ user }: { user: any }) {
             } else {
                 alert('Failed to delete user')
             }
-        } catch (error) {
+        } catch {
             alert('Error deleting user')
         }
     }
@@ -343,7 +382,7 @@ export default function SettingsClient({ user }: { user: any }) {
         setShowUserForm(false)
     }
 
-    const startEdit = (user: User) => {
+    const startEdit = (user: SafeUser) => {
         setEditingUser(user)
         setFormData({
             username: user.username,
@@ -425,7 +464,7 @@ export default function SettingsClient({ user }: { user: any }) {
             } else {
                 alert('Failed to create folder')
             }
-        } catch (error) {
+        } catch {
             alert('Error creating folder')
         } finally {
             setCreatingFolder(false)
@@ -638,7 +677,14 @@ export default function SettingsClient({ user }: { user: any }) {
                                                         : 'border-transparent hover:border-gray-300'
                                                         }`}
                                                 >
-                                                    <img src={wp.url} className="w-full h-full object-cover" alt={wp.name} />
+                                                    <NextImage
+                                                        src={wp.url}
+                                                        alt={wp.name}
+                                                        fill
+                                                        sizes="(max-width: 768px) 25vw, 16vw"
+                                                        unoptimized
+                                                        className="object-cover"
+                                                    />
                                                     {formData.wallpaper === wp.url && (
                                                         <div className="absolute inset-0 bg-primary-500/10 flex items-center justify-center">
                                                             <div className="bg-primary-600 rounded-full p-0.5 shadow-lg border border-white">
@@ -746,7 +792,7 @@ export default function SettingsClient({ user }: { user: any }) {
                             <div className="mb-6">
                                 <h2 className="text-xl font-semibold mb-4">Shared Folders</h2>
                                 <p className="text-sm text-gray-600 mb-4">
-                                    Create folders that can be shared between multiple users. Mark folders as "Disk" to show them with a drive icon.
+                                    Create folders that can be shared between multiple users. Mark folders as &quot;Disk&quot; to show them with a drive icon.
                                 </p>
 
                                 <div className="bg-gray-50 p-4 rounded-lg border border-gray-200 mb-6">

@@ -16,8 +16,12 @@ export default async function Dashboard() {
     redirect("/login")
   }
 
-  // Remove password before sending to client
-  const { password, ...safeUser } = freshUser
+  const safeUser = {
+    id: freshUser.id,
+    username: freshUser.username,
+    role: freshUser.role,
+    wallpaper: freshUser.wallpaper,
+  }
 
   return <DashboardClient user={safeUser} />
 }

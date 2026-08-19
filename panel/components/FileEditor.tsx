@@ -10,36 +10,42 @@ interface FileEditorProps {
     onSave?: () => void
 }
 
-export default function FileEditor({ file, siteId, onSave }: FileEditorProps) {
+export default function FileEditor({ file, onSave }: FileEditorProps) {
     const [content, setContent] = useState('')
     const [loading, setLoading] = useState(false)
     const [saving, setSaving] = useState(false)
 
     useEffect(() => {
-        if (file) {
-            loadFile()
-        }
-    }, [file])
-
-    const loadFile = async () => {
-        if (!file) return
-        setLoading(true)
-        try {
-            const res = await fetch(`/api/files`, {
-                method: 'POST',
-                body: JSON.stringify({
-                    action: 'read_file',
-                    path: file.path
+        let cancelled = false
+        const timeoutId = window.setTimeout(async () => {
+            setLoading(true)
+            try {
+                const res = await fetch('/api/files', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        action: 'read_file',
+                        path: file.path
+                    })
                 })
-            })
-            const data = await res.json()
-            setContent(data.content)
-        } catch (err) {
-            console.error("Failed to load file", err)
-        } finally {
-            setLoading(false)
+                const data: unknown = await res.json()
+                const nextContent = typeof data === 'object'
+                    && data !== null
+                    && typeof (data as Record<string, unknown>).content === 'string'
+                    ? (data as Record<string, unknown>).content as string
+                    : ''
+                if (!cancelled) setContent(nextContent)
+            } catch (error) {
+                console.error('Failed to load file', error)
+            } finally {
+                if (!cancelled) setLoading(false)
+            }
+        }, 0)
+
+        return () => {
+            cancelled = true
+            window.clearTimeout(timeoutId)
         }
-    }
+    }, [file.path])
 
     const handleSave = async () => {
         if (!file) return
@@ -58,7 +64,7 @@ export default function FileEditor({ file, siteId, onSave }: FileEditorProps) {
             // Using a simple notification style instead of alert if possible, 
             // but for now keeping it simple as per project standard
             alert("Saved!")
-        } catch (err) {
+        } catch {
             alert("Failed to save")
         } finally {
             setSaving(false)

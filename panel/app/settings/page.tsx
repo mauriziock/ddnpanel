@@ -14,8 +14,13 @@ export default async function SettingsPage() {
         redirect("/login")
     }
 
-    // Remove password before sending to client
-    const { password, ...safeUser } = freshUser
+    const safeUser = {
+        id: freshUser.id,
+        username: freshUser.username,
+        role: freshUser.role,
+        folders: freshUser.folders,
+        wallpaper: freshUser.wallpaper,
+    }
 
     return <SettingsClient user={safeUser} />
 }

@@ -18,12 +18,17 @@ interface ContextMenuProps {
 
 export default function ContextMenu({ x, y, onClose, options }: ContextMenuProps) {
     const menuRef = useRef<HTMLDivElement>(null)
-    const [mounted, setMounted] = useState(false)
-    const [pos, setPos] = useState({ top: y, left: x })
+    const [adjustedPosition, setAdjustedPosition] = useState<{
+        sourceX: number
+        sourceY: number
+        top: number
+        left: number
+    } | null>(null)
+    const pos = adjustedPosition?.sourceX === x && adjustedPosition.sourceY === y
+        ? adjustedPosition
+        : { top: y, left: x }
 
     useEffect(() => {
-        setMounted(true)
-
         // Adjust position to keep within viewport after rendering
         const updatePosition = () => {
             if (menuRef.current) {
@@ -41,7 +46,7 @@ export default function ContextMenu({ x, y, onClose, options }: ContextMenuProps
                     finalY = screenHeight - rect.height - 5
                 }
 
-                setPos({ top: finalY, left: finalX })
+                setAdjustedPosition({ sourceX: x, sourceY: y, top: finalY, left: finalX })
             }
         }
 
@@ -61,7 +66,7 @@ export default function ContextMenu({ x, y, onClose, options }: ContextMenuProps
         }
     }, [onClose])
 
-    if (!mounted) return null
+    if (typeof document === 'undefined') return null
 
     const menuContent = (
         <div

@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useRef, useEffect, useState } from 'react'
-import { FileMusic, FileVideo } from 'lucide-react'
+import { FileMusic } from 'lucide-react'
 
 interface MediaPlayerProps {
     file: { name: string, path: string }
@@ -9,7 +9,7 @@ interface MediaPlayerProps {
     type: 'audio' | 'video'
 }
 
-export default function MediaPlayer({ file, siteId, type }: MediaPlayerProps) {
+export default function MediaPlayer({ file, type }: MediaPlayerProps) {
     const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement>(null)
     const [isPlaying, setIsPlaying] = useState(false)
 

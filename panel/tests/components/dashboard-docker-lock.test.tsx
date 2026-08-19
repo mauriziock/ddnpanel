@@ -2,6 +2,10 @@ import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const navigation = vi.hoisted(() => ({
+    push: vi.fn(),
+}))
+
 vi.mock('@/components/Dashboard/Grid', () => ({
     default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     AppIcon: ({ name, badge }: { name: string; badge?: React.ReactNode }) => (
@@ -21,7 +25,7 @@ vi.mock('@/components/SettingsContext', () => ({
 }))
 
 vi.mock('next/navigation', () => ({
-    useRouter: () => ({ push: vi.fn() }),
+    useRouter: () => ({ push: navigation.push }),
 }))
 
 vi.mock('@/components/FileManager', () => ({ default: () => <div>File manager</div> }))
@@ -116,6 +120,7 @@ async function renderDashboard(role: 'admin' | 'user', isProtected: boolean) {
 
 describe('Dashboard protected Docker badge', () => {
     beforeEach(() => {
+        navigation.push.mockReset()
         vi.stubGlobal('fetch', vi.fn())
         vi.stubGlobal('alert', vi.fn())
         vi.stubGlobal('open', vi.fn())
@@ -124,6 +129,16 @@ describe('Dashboard protected Docker badge', () => {
     afterEach(() => {
         cleanup()
         vi.unstubAllGlobals()
+    })
+
+    it('redirects an unauthenticated visitor without loading private dashboard data', async () => {
+        const fetchMock = vi.mocked(fetch)
+        fetchMock.mockResolvedValue(response([]))
+
+        render(<DashboardClient user={null} />)
+
+        await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/login'))
+        expect(fetchMock).not.toHaveBeenCalled()
     })
 
     it('keeps a protected badge visible but disabled for a non-admin user', async () => {
